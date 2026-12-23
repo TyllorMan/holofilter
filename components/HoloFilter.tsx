@@ -3,7 +3,7 @@ import NextImage from "next/image";
 import { useCallback, useEffect, useRef, useState } from "react";
 import logo from "@/public/logo-10dimensoes.png";
 import type { Engine, Settings } from "@/lib/engine";
-import { effectiveStyle, EXPRESSIONS, STYLES } from "@/lib/filters";
+import { usesFace, expressionsFor, STYLES } from "@/lib/filters";
 
 const INITIAL: Settings = { expression: "none", style: "natural", intensity: 0.5, gap: 0.33, mirror: true, removeBg: true };
 
@@ -50,8 +50,9 @@ export default function HoloFilter() {
       if (e.key.toLowerCase() === "h") setPanel((p) => !p);
       const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
       if (step) setSettings((s) => {
-        const i = EXPRESSIONS.findIndex((x) => x.id === s.expression);
-        return { ...s, expression: EXPRESSIONS[(i + step + EXPRESSIONS.length) % EXPRESSIONS.length].id };
+        const options = expressionsFor(s.style);
+        const i = options.findIndex((x) => x.id === s.expression);
+        return { ...s, expression: options[(i + step + options.length) % options.length].id };
       });
     };
     addEventListener("keydown", key);
@@ -89,7 +90,7 @@ export default function HoloFilter() {
     try { await root.current?.requestFullscreen?.(); } catch { /* segue sem tela cheia */ }
   };
 
-  const style = effectiveStyle(settings.expression, settings.style);
+  const options = expressionsFor(settings.style);
   const status = !ready ? (error ? "" : "Carregando modelos…") : source === "none" ? "Pronto para começar" : face ? "Rosto detectado" : "Procurando rosto…";
 
   return (
@@ -111,16 +112,22 @@ export default function HoloFilter() {
         <aside>
           <p className="status" role="status">{status}</p>
           {error && <p className="error" role="alert">{error}</p>}
-          <h2>Expressão</h2>
-          <div className="grid">
-            {EXPRESSIONS.map((e) => (
-              <button key={e.id} aria-pressed={settings.expression === e.id} onClick={() => set({ expression: e.id })}><span aria-hidden>{e.icon}</span>{e.label}</button>
-            ))}
-          </div>
           <h2>Visual</h2>
           <div className="chips">
             {STYLES.map((s) => (
-              <button key={s.id} aria-pressed={style === s.id} disabled={s.id === "natural" && settings.expression !== "none"} onClick={() => set({ style: s.id })}>{s.label}</button>
+              <button key={s.id} aria-pressed={settings.style === s.id} onClick={() => set({
+                style: s.id,
+                expression: expressionsFor(s.id).some((e) => e.id === settings.expression) ? settings.expression : "none",
+              })}>{s.label}</button>
+            ))}
+          </div>
+          <h2>Expressão</h2>
+          <div className="grid">
+            {options.map((e) => (
+              <button key={e.id} aria-pressed={settings.expression === e.id} onClick={() => set({ expression: e.id })}>
+                {!usesFace(settings.style) && <span aria-hidden>{e.icon}</span>}
+                {e.label}
+              </button>
             ))}
           </div>
           <h2>Ajustes</h2>

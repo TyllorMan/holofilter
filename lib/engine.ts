@@ -1,6 +1,7 @@
 import { FaceLandmarker, FilesetResolver, ImageSegmenter } from "@mediapipe/tasks-vision";
 import { drawExpression, faceFrame, type Pt } from "./draw";
-import { effectiveStyle, EXPRESSIONS, STYLES, type StyleId } from "./filters";
+import { mouthWarp, naturalWarp } from "./natural";
+import { usesFace, EXPRESSIONS, STYLES, type StyleId } from "./filters";
 import { FRAG, VERT } from "./shader";
 
 const MODELS = "https://storage.googleapis.com/mediapipe-models";
@@ -33,6 +34,7 @@ export class Engine {
   private textures: WebGLTexture[] = [];
   private maskBytes = new Uint8Array(SEG * SEG);
   private points: Pt[] | null = null;
+  private teethReady = false;
   private blink = 0;
   private jaw = 0;
   private centerX = 0.5;
@@ -63,15 +65,25 @@ export class Engine {
       gl.attachShader(prog, s);
     }
     gl.linkProgram(prog); gl.useProgram(prog);
-    for (const n of ["img", "mask", "crop", "mirror", "time", "style", "count", "lens", "swirl", "tint"]) this.u[n] = gl.getUniformLocation(prog, n);
+    for (const n of ["img", "mask", "crop", "mirror", "time", "style", "count", "lens", "swirl", "tint", "deform", "regions", "offsets", "vertical", "teeth", "mouth", "seam", "rounded"]) this.u[n] = gl.getUniformLocation(prog, n);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-    for (let i = 0; i < 2; i++) {
+    for (let i = 0; i < 3; i++) {
       const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, t);
       for (const p of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, p, gl.CLAMP_TO_EDGE);
       for (const p of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, p, gl.LINEAR);
       this.textures.push(t);
     }
     gl.uniform1i(this.u.img, 0); gl.uniform1i(this.u.mask, 1);
+    gl.uniform1i(this.u.teeth, 2);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    const teeth = new Image();
+    teeth.onload = () => {
+      if (gl.isContextLost()) return;
+      gl.activeTexture(gl.TEXTURE2);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, teeth);
+      this.teethReady = true;
+    };
+    teeth.src = `${process.env.NEXT_PUBLIC_BASE_PATH ?? ""}/sorriso.webp`;
   }
 
   static async create(stage: HTMLCanvasElement, settings: Settings, onFace: (found: boolean) => void) {
@@ -137,7 +149,7 @@ export class Engine {
   private renderFigure(s: Source, w: number, h: number, t: number) {
     const { gl, u, g, settings } = this;
     const exp = EXPRESSIONS.find((e) => e.id === settings.expression) ?? EXPRESSIONS[0];
-    const style = effectiveStyle(exp.id, settings.style);
+    const style = settings.style;
     if (exp.id !== this.lastExpression) { this.lastExpression = exp.id; this.changedAt = t; }
     const k = Math.min(1, (t - this.changedAt) / 0.35);
     const pop = 1 + 2.7 * (k - 1) ** 3 + 1.7 * (k - 1) ** 2; // entrada com leve "salto"
@@ -151,6 +163,25 @@ export class Engine {
       const x = (p.x - cx) / cw;
       return { x: settings.mirror ? 1 - x : x, y: (p.y - cy) / ch };
     });
+
+    const warp = usesFace(style) && pts
+      ? naturalWarp(pts, exp.id, settings.intensity * k, this.blink, this.jaw, style === "intense")
+      : undefined;
+    gl.uniform1i(u.deform, warp ? 1 : 0);
+    if (warp) {
+      gl.uniform4fv(u.regions, warp.regions);
+      gl.uniform2fv(u.offsets, warp.offsets);
+      gl.uniform2fv(u.vertical, warp.vertical);
+    }
+
+    const mouth = style === "intense" && pts && warp && this.teethReady
+      ? mouthWarp(pts, exp.id, settings.intensity * k, this.jaw)
+      : undefined;
+    if (mouth) {
+      gl.uniform4fv(u.mouth, mouth.axis);
+      gl.uniform2fv(u.seam, mouth.line);
+      gl.uniform1i(u.rounded, mouth.round ? 1 : 0);
+    } else gl.uniform4f(u.mouth, 0, 0, 0, 0);
 
     const lens = new Float32Array(16);
     let count = 0, swirl = 0;
@@ -180,7 +211,7 @@ export class Engine {
 
     g.clearRect(0, 0, FIG, FIG);
     g.drawImage(this.glCanvas, 0, 0);
-    if (!pts) return;
+    if (!pts || usesFace(style)) return;
     const px = pts.map((p) => ({ x: p.x * FIG, y: p.y * FIG }));
     if (style === "mesh") {
       g.strokeStyle = "rgba(70,240,255,.75)"; g.lineWidth = 1; g.beginPath();

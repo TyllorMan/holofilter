@@ -5,13 +5,19 @@ void main(){ vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2); uv=vec2(p.x,1.-p.y);
 export const FRAG = `#version 300 es
 precision highp float;
 in vec2 uv; out vec4 o;
-uniform sampler2D img, mask;
+uniform sampler2D img, mask, teeth;
+uniform vec4 mouth; // eixo horizontal, largura e abertura relativa
+uniform vec2 seam[11];
+uniform bool rounded;
 uniform vec4 crop;      // x,y,w,h do recorte em coordenadas do vídeo
 uniform float mirror, time;
 uniform int style, count;
 uniform vec4 lens[4];   // centro.xy, raio, força (>0 aumenta)
 uniform vec3 swirl;     // raio, ângulo, -
 uniform vec3 tint;
+uniform bool deform;
+uniform vec4 regions[12];
+uniform vec2 offsets[12], vertical;
 
 vec2 src(vec2 p){ if(mirror>.5) p.x=1.-p.x; return crop.xy+p*crop.zw; }
 vec3 c(vec2 p){ return texture(img,src(p)).rgb; }
@@ -19,6 +25,18 @@ float inside(vec2 q){ return step(0.,q.x)*step(q.x,1.)*step(0.,q.y)*step(q.y,1.)
 float m(vec2 p){ vec2 q=src(p); return smoothstep(.45,.8,texture(mask,q).r)*inside(q); }
 float lum(vec3 v){ return dot(v,vec3(.299,.587,.114)); }
 vec2 warp(vec2 p){
+  if(deform){
+    // Mapeamento inverso com queda suave até a borda de cada região.
+    vec2 delta=vec2(0.);
+    for(int i=0;i<12;i++){
+      vec4 region=regions[i];
+      if(region.z<=0.) break;
+      vec2 d=p-region.xy;
+      float weight=max(0.,1.-dot(d,d)/(region.z*region.z));
+      delta+=(offsets[i]+vertical*dot(d,vertical)*region.w)*weight*weight;
+    }
+    return p-delta;
+  }
   for(int i=0;i<count;i++){
     vec2 d=p-lens[i].xy; float r=length(d)/lens[i].z;
     if(r<1.){ float k=(1.-r*r); p=lens[i].xy+d*(1.-lens[i].w*k*k); }
@@ -29,6 +47,42 @@ vec2 warp(vec2 p){
   }
   return p;
 }
+// Trabalha nas coordenadas originais, após desfazer o movimento do rosto.
+vec4 openLips(inout vec2 p){
+  vec2 axis=mouth.xy, down=vec2(-axis.y,axis.x);
+  float w=mouth.z;
+  float along=dot(p-seam[0],axis)/w;
+  if(along<=0. || along>=1. || abs(dot(p-seam[5],down))>.65*w) return vec4(0.);
+  vec2 line=seam[0];
+  for(int i=1;i<=10;i++){
+    vec2 stepAlong=seam[i]-seam[i-1];
+    float t=dot(p-seam[i-1],axis)/max(.00001,dot(stepAlong,axis));
+    line=mix(seam[i-1],seam[i],clamp(t,0.,1.));
+    if(t<=1.) break;
+  }
+  float side=2.*along-1., d=dot(p-line,down)/w;
+  float span=max(0.,1.-side*side);
+  float gap=mouth.w*(rounded ? span*span : span);
+  float upper=gap*(rounded ? .20 : .53), lower=gap-upper;
+  float distanceToEdge=min(d+upper,lower-d);
+  float shift=d<0. ? -upper : lower;
+  p-=down*w*shift*(1.-smoothstep(0.,.33,-distanceToEdge));
+
+  // Somente esmalte e sombra interna. Mantém os lábios da câmera.
+  float pixel=1./(w*768.);
+  if(distanceToEdge < -pixel) return vec4(0.);
+  float depth=(d+upper)/max(gap,.0001);
+  float row=clamp(depth*max(1.,mouth.w/(rounded ? .102 : .142)),0.,1.);
+  float v=mix(.397-.06*side*side,.793-.37*side*side,row);
+  vec3 enamel=texture(teeth,vec2(.5+.46*side,v)).rgb;
+  float light=lum(c(line-down*w*.25));
+  enamel*=clamp(.46+light*.94,.48,1.12)*(.52+.48*span);
+  enamel*=.61+.39*smoothstep(0.,.028,distanceToEdge);
+  vec3 interior=mix(enamel,vec3(.105,.035,.032),smoothstep(.93,1.,row));
+  float alpha=smoothstep(-pixel,pixel,distanceToEdge)*smoothstep(0.,.025,gap);
+  return vec4(interior,alpha);
+}
+
 vec3 soft(vec2 p,float e){
   vec3 mid=c(p),sum=mid; float w=1.;
   for(int i=0;i<12;i++){
@@ -60,8 +114,10 @@ void main(){
     g=(n>.82?(n-.9)*.9:0.); p.x+=g;
   }
   p=warp(p);
+  vec4 lips=vec4(0.);
+  if(mouth.w>0.) lips=openLips(p);
   float a=m(p); vec3 v;
-  if(style==0) v=c(p);
+  if(style==0) v=mix(c(p),lips.rgb,lips.a);
   else if(style==1) v=toon(p);
   else if(style==2){
     float l=lum(toon(p)), scan=.72+.28*sin(uv.y*520.-time*7.);

@@ -1,3 +1,5 @@
+import { supportsNatural } from "./natural";
+
 export type Mouth = "smile" | "grin" | "frown" | "snarl" | "o" | "wavy" | "sleep";
 export type Eyes = "round" | "happy" | "sad" | "angry" | "wide" | "heart" | "star" | "sleep" | "dizzy" | "giant" | "alien";
 export type Extra = "tears" | "steam" | "hearts" | "sweat" | "zzz" | "blush" | "stars" | "cat";
@@ -39,6 +41,7 @@ export const EXPRESSIONS: Expression[] = [
 /** `code` é o valor usado no fragment shader. */
 export const STYLES = [
   { id: "natural", label: "Natural", code: 0 },
+  { id: "intense", label: "Intenso", code: 0 },
   { id: "comic", label: "Quadrinhos", code: 1 },
   { id: "hologram", label: "Holograma", code: 2 },
   { id: "neon", label: "Neon", code: 3 },
@@ -49,6 +52,6 @@ export const STYLES = [
 ] as const;
 export type StyleId = (typeof STYLES)[number]["id"];
 
-/** Expressões são sempre desenho animado: nunca usam a imagem natural. */
-export const effectiveStyle = (expression: string, style: StyleId): StyleId =>
-  expression !== "none" && style === "natural" ? "comic" : style;
+const NATURAL = EXPRESSIONS.filter((e) => supportsNatural(e.id));
+export const usesFace = (style: StyleId) => style === "natural" || style === "intense";
+export const expressionsFor = (style: StyleId) => usesFace(style) ? NATURAL : EXPRESSIONS;
