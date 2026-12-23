@@ -19,9 +19,29 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
+const site = "https://tyllorman.github.io/holofilter/";
+const title = "HoloFilter";
+const description = "Filtros de rosto em quatro projeções para pirâmide holográfica";
+const preview = {
+  url: `${site}holofilter-preview.png`,
+  type: "image/png",
+  width: 1200,
+  height: 630,
+  alt: "HoloFilter com a logo do 10 Dimensões 2026",
+};
+
 export const metadata: Metadata = {
-  title: "HoloFilter",
-  description: "Filtros de rosto em quatro projeções para pirâmide holográfica",
+  title,
+  description,
+  openGraph: {
+    type: "website",
+    locale: "pt_BR",
+    url: site,
+    title,
+    description,
+    images: [preview],
+  },
+  twitter: { card: "summary_large_image", title, description, images: [preview] },
 };
 
 export const viewport: Viewport = { width: "device-width", initialScale: 1, viewportFit: "cover", themeColor: "#000000" };
