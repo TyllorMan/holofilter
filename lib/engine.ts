@@ -1,3 +1,4 @@
+import { classify, tones, ExpressionTracker, type Detection } from "./detection";
 import { FaceLandmarker, FilesetResolver, ImageSegmenter } from "@mediapipe/tasks-vision";
 import { drawExpression, faceFrame, type Pt } from "./draw";
 import { mouthWarp, naturalWarp } from "./natural";
@@ -11,6 +12,7 @@ const FIG = 768;
 const SEG = 256;
 
 export interface Settings {
+  detectionColor?: number;
   expression: string; style: StyleId; intensity: number; gap: number; mirror: boolean; removeBg: boolean;
 }
 export type Source = HTMLVideoElement | HTMLImageElement;
@@ -44,6 +46,10 @@ export class Engine {
   private tick = 0;
   private lastExpression = "none";
   private changedAt = 0;
+  private tracker = new ExpressionTracker();
+  private tone = new Float32Array(3);
+  private lastToneTime = 0;
+  private detected: Detection | null = null;
   private hasFace = false;
   source: Source | null = null;
 
@@ -51,6 +57,7 @@ export class Engine {
     private stage: HTMLCanvasElement, public settings: Settings,
     private face: FaceLandmarker, private seg: ImageSegmenter,
     private onFace: (found: boolean) => void,
+    private onDetection: (value: Detection | null) => void,
   ) {
     this.figure.width = this.figure.height = this.glCanvas.width = this.glCanvas.height = FIG;
     this.segInput.width = this.segInput.height = SEG;
@@ -65,7 +72,7 @@ export class Engine {
       gl.attachShader(prog, s);
     }
     gl.linkProgram(prog); gl.useProgram(prog);
-    for (const n of ["img", "mask", "crop", "mirror", "time", "style", "count", "lens", "swirl", "tint", "deform", "regions", "offsets", "vertical", "teeth", "mouth", "seam", "rounded"]) this.u[n] = gl.getUniformLocation(prog, n);
+    for (const n of ["img", "mask", "crop", "mirror", "time", "style", "count", "lens", "swirl", "tint", "tone", "deform", "regions", "offsets", "vertical", "teeth", "mouth", "seam", "rounded"]) this.u[n] = gl.getUniformLocation(prog, n);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
     for (let i = 0; i < 3; i++) {
       const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, t);
@@ -86,7 +93,7 @@ export class Engine {
     teeth.src = `${process.env.NEXT_PUBLIC_BASE_PATH ?? ""}/sorriso.webp`;
   }
 
-  static async create(stage: HTMLCanvasElement, settings: Settings, onFace: (found: boolean) => void) {
+  static async create(stage: HTMLCanvasElement, settings: Settings, onFace: (found: boolean) => void, onDetection: (value: Detection | null) => void) {
     const files = await FilesetResolver.forVisionTasks(`${process.env.NEXT_PUBLIC_BASE_PATH ?? ""}/wasm`);
     const [face, seg] = await Promise.all([
       withFallback((delegate) => FaceLandmarker.createFromOptions(files, {
@@ -96,12 +103,22 @@ export class Engine {
         baseOptions: { modelAssetPath: SEG_MODEL, delegate }, runningMode: "VIDEO", outputConfidenceMasks: true, outputCategoryMask: false,
       })),
     ]);
-    const engine = new Engine(stage, settings, face, seg, onFace);
+    const engine = new Engine(stage, settings, face, seg, onFace, onDetection);
     engine.raf = requestAnimationFrame(engine.loop);
     return engine;
   }
 
-  setSource(s: Source | null) { this.source = s; this.points = null; this.lastFrame = -1; this.tick = 0; this.maskBytes.fill(0); }
+  private detect(value: Detection | null, now: number) {
+    const next = this.tracker.update(value, now, this.source instanceof HTMLImageElement);
+    if (next !== this.detected) this.onDetection(this.detected = next);
+  }
+
+  setSource(s: Source | null) {
+    this.detect(null, 0);
+    this.tone.fill(0);
+    if (this.hasFace) this.onFace(this.hasFace = false);
+    this.source = s; this.points = null; this.lastFrame = -1; this.tick = 0; this.maskBytes.fill(0);
+  }
 
   dispose() {
     cancelAnimationFrame(this.raf);
@@ -138,12 +155,31 @@ export class Engine {
     const r = this.face.detectForVideo(s, stamp);
     const found = r.faceLandmarks[0];
     if (!!found !== this.hasFace) this.onFace((this.hasFace = !!found));
-    if (!found) { this.points = null; return; }
+    if (!found) { this.detect(null, now); this.points = null; return; }
     const old = this.points;
     this.points = found.map((p, i) => (old ? { x: old[i].x * 0.4 + p.x * 0.6, y: old[i].y * 0.4 + p.y * 0.6 } : { x: p.x, y: p.y }));
     const shape = (n: string) => r.faceBlendshapes[0]?.categories.find((c) => c.categoryName === n)?.score ?? 0;
+    // A foto passa por oito leituras. Use só a última para não alternar faixas.
+    if (s instanceof HTMLVideoElement || this.tick === 8) this.detect(classify(shape), now);
     this.blink = Math.min(shape("eyeBlinkLeft"), shape("eyeBlinkRight"));
     this.jaw = this.jaw * 0.5 + shape("jawOpen") * 0.5;
+  }
+
+  private updateTone(t: number) {
+    const strength = this.settings.detectionColor;
+    const elapsed = t - this.lastToneTime;
+    this.lastToneTime = t;
+    if (!strength || !this.detected) {
+      this.tone.fill(0);
+    } else {
+      const target = tones[this.detected];
+      // Transição independente da taxa de quadros.
+      const blend = 1 - Math.exp(-elapsed / .18);
+      for (let i = 0; i < 3; i++) {
+        this.tone[i] += (target[i] * strength - this.tone[i]) * blend;
+      }
+    }
+    this.gl.uniform3fv(this.u.tone, this.tone);
   }
 
   private renderFigure(s: Source, w: number, h: number, t: number) {
@@ -207,6 +243,7 @@ export class Engine {
     gl.uniform1i(u.count, count); gl.uniform4fv(u.lens, lens);
     const tint = exp.tint ?? [0, 0, 0], i = settings.intensity;
     gl.uniform3f(u.tint, tint[0] * i, tint[1] * i, tint[2] * i);
+    this.updateTone(t);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
     g.clearRect(0, 0, FIG, FIG);

@@ -14,7 +14,7 @@ uniform float mirror, time;
 uniform int style, count;
 uniform vec4 lens[4];   // centro.xy, raio, força (>0 aumenta)
 uniform vec3 swirl;     // raio, ângulo, -
-uniform vec3 tint;
+uniform vec3 tint, tone;
 uniform bool deform;
 uniform vec4 regions[12];
 uniform vec2 offsets[12], vertical;
@@ -143,5 +143,7 @@ void main(){
   }
   else v=vec3(.0,.06,.1)+vec3(.0,.18,.24)*lum(toon(p));
   if(style!=0) v=clamp(v+tint*(.35+lum(v)),0.,1.);
+  // Preserva preto, branco e transparência das quatro projeções.
+  v+=4.*v*(1.-v)*tone;
   o=vec4(v*a,a);
 }`;

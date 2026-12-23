@@ -29,3 +29,13 @@ baixe-os para `public/models/` e defina `NEXT_PUBLIC_FACE_MODEL=/models/face_lan
 
 Cada push na branch `main` publica o site no GitHub Pages (`.github/workflows/pages.yml`).
 No repositório, em Settings > Pages, a origem precisa ser "GitHub Actions".
+
+## Detecção de expressão
+
+Selecione **Detecção** e ligue a câmera ou abra uma foto. O nome da expressão aparece no centro da projeção e no painel. O modo **Manual** recupera o filtro escolhido anteriormente.
+
+O MediaPipe mede movimentos do rosto localmente. As regras de `lib/detection.ts` classificam expressões aparentes, sem determinar o que a pessoa sente. Na câmera, uma mudança precisa persistir por alguns instantes. Olhos fechados por cerca de um segundo ativam **Com sono**.
+
+Nos dois modos, a música começa ao abrir uma foto ou ligar a câmera. Em **Manual**, os botões e as setas trocam a faixa junto com a expressão. Nenhuma usa a trilha neutra. Em **Detecção**, a música acompanha a expressão detectada e para quando o rosto desaparece. O controle de volume e a opção **Música de fundo** valem para ambos os modos. As 16 faixas instrumentais foram geradas com Sound e tocam em ciclos de 20 segundos.
+
+Em **Detecção**, a cor das quatro projeções acompanha a expressão. Feliz usa azul-céu, Sorrindo usa turquesa, Triste usa violeta, Bravo usa vermelho, Surpreso usa dourado, Assustado usa verde e Com sono usa índigo. Neutro mantém a imagem original. Ajuste **Cor do filtro** ou leve o controle a zero para desligar a cor sem interromper a música.
