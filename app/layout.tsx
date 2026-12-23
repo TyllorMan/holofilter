@@ -13,7 +13,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Holofilter",
+  title: "HoloFilter",
   description: "Filtros de rosto em quatro projeções para pirâmide holográfica",
 };
 

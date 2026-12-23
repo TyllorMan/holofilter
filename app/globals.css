@@ -31,9 +31,15 @@ button[aria-pressed="true"], .primary { background: var(--acc); color: #04191c; 
 /* Telas de toque não têm hover: o botão de voltar fica sempre visível, discreto. */
 @media (hover: none) { .show { opacity: .55; } }
 .show { right: max(14px, env(safe-area-inset-right)); bottom: max(14px, env(safe-area-inset-bottom)); }
-aside { padding-right: max(18px, env(safe-area-inset-right)); padding-bottom: max(18px, env(safe-area-inset-bottom)); overscroll-behavior: contain; }
+aside { padding-right: max(18px, env(safe-area-inset-right)); padding-bottom: 0; overscroll-behavior: contain; }
 .range { min-height: 44px; }
 .check { min-height: 44px; }
+
+/* Assinatura fixa no rodapé do menu */
+footer { position: sticky; bottom: 0; margin: auto -18px 0; padding: 10px 18px max(10px, env(safe-area-inset-bottom)); display: flex; align-items: center; gap: 12px; background: #0d0f12; border-top: 1px solid var(--line); font-size: 18px; }
+footer img { display: block; border-radius: 8px; background: #f7f7f7; }
+/* Em telas baixas ela fica no fim da rolagem, para não cobrir os botões. */
+@media (max-height: 700px), (max-width: 560px) { footer { position: static; } }
 
 /* Telas grandes, como TVs */
 @media (min-width: 1800px) { .app { grid-template-columns: minmax(0, 1fr) 420px; } .app.clean { grid-template-columns: 1fr; } }

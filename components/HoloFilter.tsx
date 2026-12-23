@@ -1,5 +1,7 @@
 "use client";
+import NextImage from "next/image";
 import { useCallback, useEffect, useRef, useState } from "react";
+import logo from "@/public/logo-10dimensoes.png";
 import type { Engine, Settings } from "@/lib/engine";
 import { effectiveStyle, EXPRESSIONS, STYLES } from "@/lib/filters";
 
@@ -97,7 +99,7 @@ export default function HoloFilter() {
         <canvas ref={stage} aria-label="Quatro projeções do rosto em cruz" />
         {source === "none" && (
           <div className="start">
-            <h1>Holofilter</h1>
+            <h1>HoloFilter</h1>
             <p>A imagem é processada só neste navegador.</p>
             <button className="primary" disabled={!ready} onClick={startCamera}>{ready ? "Ligar câmera" : "Carregando…"}</button>
             <label className="file">Usar uma foto<input type="file" accept="image/*" disabled={!ready} onChange={(e) => { loadPhoto(e.target.files?.[0]); e.target.value = ""; }} /></label>
@@ -132,6 +134,10 @@ export default function HoloFilter() {
             <button onClick={fullscreen}>Tela cheia</button>
             <button onClick={() => setPanel(false)}>Ocultar controles</button>
           </div>
+          <footer>
+            <NextImage src={logo} alt="10 Dimensões 2026" width={64} height={64} unoptimized />
+            <strong>HoloFilter</strong>
+          </footer>
         </aside>
       )}
     </main>
